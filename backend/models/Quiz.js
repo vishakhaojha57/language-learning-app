@@ -43,10 +43,7 @@ const QuizSchema = new mongoose.Schema(
 // When a Lesson is deleted, this middleware automatically removes all its Quiz questions.
 // This prevents "orphan" quiz data from accumulating in the DB.
 // Usage: Triggered when you call `lesson.deleteOne()` in your controller.
-QuizSchema.pre('deleteMany', async function (next) {
-  // 'this' refers to the query filter, not a document
-  next();
-});
+// No pre-hook needed for deleteMany, handled by Lesson post-hook
 
 // The actual cascading delete logic is handled via a Lesson post-hook.
 // See models/Lesson.js for the full implementation.
