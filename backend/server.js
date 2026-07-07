@@ -15,11 +15,12 @@ const app = express();
 app.use(cors());
 app.use(express.json()); // Parse incoming JSON request bodies
 
-// --- ROUTES (to be added in future steps) ---
-// app.use('/api/auth', require('./routes/authRoutes'));
-// app.use('/api/lessons', require('./routes/lessonRoutes'));
-// app.use('/api/quiz', require('./routes/quizRoutes'));
-// app.use('/api/progress', require('./routes/progressRoutes'));
+// --- ROUTES ---
+const lessonRoutes = require('./routes/lessonRoutes');
+const quizRoutes = require('./routes/quizRoutes');
+
+app.use('/api/lessons', lessonRoutes);
+app.use('/api/quiz', quizRoutes);
 
 // --- ROOT HEALTH CHECK ---
 app.get('/', (req, res) => {
