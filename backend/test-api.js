@@ -27,6 +27,18 @@ async function runTests() {
   let frenchLessons = [];
   let firstLessonId = null;
   let quizQuestions = [];
+  let token = null;
+
+  // Login default user to get JWT token
+  const loginRes = await fetch(`${BASE_URL}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'learner@example.com', password: 'password123' })
+  });
+  const loginBody = await loginRes.json();
+  if (loginBody.success) {
+    token = loginBody.data.token;
+  }
 
   // --- Test 1: GET /api/lessons (all lessons) ---
   await test('GET /api/lessons — returns all 10 lessons', async () => {
@@ -106,16 +118,19 @@ async function runTests() {
     assert(quizQuestions.length > 0, 'No quiz questions available');
     const answers = quizQuestions.map(q => ({
       questionId: q._id,
-      answer: q.correctAnswer
+      selectedOption: q.correctAnswer
     }));
 
     const res = await fetch(`${BASE_URL}/api/quiz/submit`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`
+      },
       body: JSON.stringify({ lessonId: firstLessonId, answers })
     });
     const body = await res.json();
-    assert(res.status === 200, `Expected 200, got ${res.status}`);
+    assert(res.status === 200, `Expected 200, got ${res.status}: ${JSON.stringify(body)}`);
     assert(body.success === true, 'Expected success: true');
     assert(body.data.score === 100, `Expected score 100, got ${body.data.score}`);
     assert(body.data.isCompleted === true, 'Should be completed at 100%');
@@ -127,12 +142,15 @@ async function runTests() {
   await test('POST /api/quiz/submit — scores 0% with wrong answers', async () => {
     const answers = quizQuestions.map(q => ({
       questionId: q._id,
-      answer: 'definitely_wrong_answer'
+      selectedOption: 'definitely_wrong_answer'
     }));
 
     const res = await fetch(`${BASE_URL}/api/quiz/submit`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`
+      },
       body: JSON.stringify({ lessonId: firstLessonId, answers })
     });
     const body = await res.json();
@@ -141,11 +159,23 @@ async function runTests() {
     assert(body.data.isCompleted === false, 'Should not be completed at 0%');
   });
 
-  // --- Test 11: POST /api/quiz/submit — missing lessonId ---
-  await test('POST /api/quiz/submit — 400 when missing lessonId', async () => {
+  // --- Test 11: POST /api/quiz/submit — missing/invalid token/fields → 401/400 ---
+  await test('POST /api/quiz/submit — 401 without token', async () => {
     const res = await fetch(`${BASE_URL}/api/quiz/submit`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lessonId: firstLessonId, answers: [] })
+    });
+    assert(res.status === 401, `Expected 401, got ${res.status}`);
+  });
+
+  await test('POST /api/quiz/submit — 400 when missing lessonId', async () => {
+    const res = await fetch(`${BASE_URL}/api/quiz/submit`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`
+      },
       body: JSON.stringify({ answers: [] })
     });
     assert(res.status === 400, `Expected 400, got ${res.status}`);

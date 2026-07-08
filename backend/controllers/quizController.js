@@ -47,6 +47,7 @@ const getQuizByLesson = async (req, res) => {
 // @access  Public
 const submitQuiz = async (req, res) => {
   try {
+    const mongoose = require('mongoose');
     const { lessonId, answers } = req.body;
 
     if (!lessonId) {
@@ -56,11 +57,29 @@ const submitQuiz = async (req, res) => {
       });
     }
 
+    // Validate that lessonId is a syntactically correct MongoDB ObjectId
+    if (!mongoose.Types.ObjectId.isValid(lessonId)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid Lesson ID format'
+      });
+    }
+
     if (!answers || !Array.isArray(answers)) {
       return res.status(400).json({
         success: false,
         message: 'Answers must be an array'
       });
+    }
+
+    // Validate that question IDs in the answers array are syntactically correct
+    for (const ans of answers) {
+      if (!ans || !ans.questionId || !mongoose.Types.ObjectId.isValid(ans.questionId)) {
+        return res.status(400).json({
+          success: false,
+          message: 'Invalid or missing Question ID format in answers'
+        });
+      }
     }
 
     // 1. Check if the lesson exists
@@ -81,8 +100,8 @@ const submitQuiz = async (req, res) => {
       });
     }
 
-    // 3. Resolve user identity (fallback to default user if not logged in / provided)
-    let userId = req.body.userId || req.headers['user-id'] || req.user?.id || req.user?._id;
+    // 3. Resolve user identity (fallback to default user if not logged in)
+    let userId = req.user?._id || req.user?.id || req.body.userId || req.headers['user-id'];
     if (!userId) {
       let defaultUser = await User.findOne();
       if (!defaultUser) {
@@ -95,81 +114,65 @@ const submitQuiz = async (req, res) => {
       userId = defaultUser._id;
     } else {
       // Validate provided userId format
-      const userExists = await User.findById(userId);
-      if (!userExists) {
-        return res.status(404).json({
-          success: false,
-          message: 'Specified User not found'
-        });
+      if (mongoose.Types.ObjectId.isValid(userId)) {
+        const userExists = await User.findById(userId);
+        if (!userExists) {
+          return res.status(404).json({
+            success: false,
+            message: 'Specified User not found'
+          });
+        }
       }
     }
 
     // 4. Calculate score
     let correctCount = 0;
-    let totalPoints = 0;
-    let earnedPoints = 0;
-    const detailedResults = [];
 
-    questions.forEach((q, index) => {
-      const questionPoints = q.points !== undefined ? q.points : 10;
-      totalPoints += questionPoints;
-
-      let userAnswer = '';
-      // Try to match the answer
-      const matchedAns = answers.find(a => 
-        a && (
-          (a.questionId && a.questionId.toString() === q._id.toString()) ||
-          (a.question && a.question.trim().toLowerCase() === q.question.trim().toLowerCase())
-        )
+    questions.forEach((q) => {
+      // Find the user's answer matching this question
+      const matchedAns = answers.find(
+        (a) => a && a.questionId && a.questionId.toString() === q._id.toString()
       );
 
-      if (matchedAns) {
-        userAnswer = matchedAns.answer || matchedAns.selectedAnswer || matchedAns.selectedOption || '';
-      } else if (typeof answers[index] === 'string') {
-        userAnswer = answers[index];
-      } else if (answers[index] && typeof answers[index] === 'object') {
-        userAnswer = answers[index].answer || answers[index].selectedAnswer || answers[index].selectedOption || '';
-      }
+      const userAnswer = matchedAns ? (matchedAns.selectedOption || matchedAns.answer || matchedAns.selectedAnswer || '') : '';
 
       const isCorrect = userAnswer.toString().trim().toLowerCase() === q.correctAnswer.toString().trim().toLowerCase();
       if (isCorrect) {
         correctCount++;
-        earnedPoints += questionPoints;
       }
-
-      detailedResults.push({
-        questionId: q._id,
-        question: q.question,
-        options: q.options,
-        correctAnswer: q.correctAnswer,
-        userAnswer,
-        isCorrect
-      });
     });
 
-    const scorePercentage = totalPoints > 0 ? Math.round((earnedPoints / totalPoints) * 100) : 0;
-    const isCompleted = scorePercentage >= 60; // 60% is passing threshold
+    const totalQuestions = questions.length;
+    const scorePercentage = totalQuestions > 0 ? Math.round((correctCount / totalQuestions) * 100) : 0;
+    const isCompleted = scorePercentage >= 60; // 60% passing threshold
 
-    // 5. Upsert progress (Compound index unique user+lesson)
-    const progress = await Progress.findOneAndUpdate(
-      { user: userId, lesson: lessonId },
-      {
+    // 5. Save/update progress (Compound index unique user+lesson), preserving maximum score and completed status
+    let progress = await Progress.findOne({ user: userId, lesson: lessonId });
+    if (progress) {
+      if (scorePercentage > progress.score) {
+        progress.score = scorePercentage;
+      }
+      progress.isCompleted = progress.isCompleted || isCompleted;
+      progress.completedAt = new Date();
+      await progress.save();
+    } else {
+      progress = await Progress.create({
+        user: userId,
+        lesson: lessonId,
         score: scorePercentage,
         isCompleted,
         completedAt: new Date()
-      },
-      { returnDocument: 'after', upsert: true, runValidators: true }
-    );
+      });
+    }
 
     return res.status(200).json({
       success: true,
       data: {
         score: scorePercentage,
         isCompleted,
-        totalQuestions: questions.length,
+        totalQuestions,
         correctAnswersCount: correctCount,
-        progressId: progress._id,
-        details: detailedResults
+        progressId: progress._id
       }
     });
   } catch (error) {
