@@ -18,9 +18,13 @@ app.use(express.json()); // Parse incoming JSON request bodies
 // --- ROUTES ---
 const lessonRoutes = require('./routes/lessonRoutes');
 const quizRoutes = require('./routes/quizRoutes');
+const authRoutes = require('./routes/authRoutes');
+const progressRoutes = require('./routes/progressRoutes');
 
 app.use('/api/lessons', lessonRoutes);
 app.use('/api/quiz', quizRoutes);
+app.use('/api/auth', authRoutes);
+app.use('/api/progress', progressRoutes);
 
 // --- ROOT HEALTH CHECK ---
 app.get('/', (req, res) => {
