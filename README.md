@@ -10,6 +10,7 @@ An interactive, full-stack language learning web application designed for beginn
 * **Dynamic Lesson Filtering:** Serves tailored beginner courses (Greetings, Numbers, Colors, Food/Drinks, Common Phrases) dynamically segregated based on the user's selected language.
 * **Interactive Evaluation Engine:** Live multi-stage quizzes paired with automated serverside grading logic to compute immediate response percentage scores.
 * **Persistent Progress Tracking:** Standalone and automated progress upsert routines that log milestones, completion flags, and cumulative performance scores into MongoDB Atlas.
+* Built a modern, high-contrast user dashboard using Emerald Green styling
 
 ---
 
