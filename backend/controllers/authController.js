@@ -52,6 +52,7 @@ const registerUser = async (req, res) => {
         name: user.name,
         email: user.email,
         createdAt: user.createdAt,
+        token: generateToken(user._id),
       },
     });
   } catch (error) {

@@ -1,83 +1,159 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
-import { ArrowLeft, CheckCircle2, AlertCircle, Sparkles } from 'lucide-react';
+import { getLessons, getQuiz, submitQuiz } from '../services/api';
+import { ArrowLeft, Sparkles, Loader2, Target } from 'lucide-react';
 
 export default function Quiz() {
   const navigate = useNavigate();
   const { addXp } = useApp();
   const currentLangId = localStorage.getItem('userLanguage') || 'es';
   
+  const [lessonId, setLessonId] = useState(null);
+  const [questions, setQuestions] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+
   const [currentQuestionIdx, setCurrentQuestionIdx] = useState(0);
-  const [selected, setSelected] = useState(null);
-  const [submitted, setSubmitted] = useState(false);
-  const [score, setScore] = useState(0);
-  const [quizFinished, setQuizFinished] = useState(false);
+  const [selectedOption, setSelectedOption] = useState(null);
+  const [answers, setAnswers] = useState([]); // Array of { questionId, selectedOption }
+  
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [quizResult, setQuizResult] = useState(null); // Will hold the result from backend
 
-  // Large Extended 3-Question Test Data Pools
-  const languageQuizzes = {
-    es: [
-      { q: 'What is the correct Spanish translation for "The Bread"?', c: ['El pan', 'El agua', 'La leche', 'El queso'], a: 0, r: '"El pan" means bread.' },
-      { q: 'Translate "Good morning":', c: ['Buenas noches', 'Hola', 'Buenos días', 'Adiós'], a: 2, r: '"Buenos días" is morning greeting.' },
-      { q: 'What does "Gracias" mean?', c: ['Please', 'Thank you', 'Goodbye', 'You\'re welcome'], a: 1, r: '"Gracias" implies appreciation.' }
-    ],
-    fr: [
-      { q: 'What is the correct French translation for "The Apple"?', c: ['Le chat', 'La pomme', 'Le pain', 'L\'eau'], a: 1, r: '"La pomme" means apple.' },
-      { q: 'Translate "Please" (Formal):', c: ['Merci', 'Bonjour', 'S\'il vous plaît', 'Au revoir'], a: 2, r: '"S\'il vous plaît" is polite request form.' },
-      { q: 'What does "Au revoir" mean?', c: ['Hello', 'Excuse me', 'Please', 'Goodbye'], a: 3, r: '"Au revoir" is standard goodbye.' }
-    ],
-    de: [
-      { q: 'What is the German translation for "Thank you"?', c: ['Bitte', 'Hallo', 'Danke schön', 'Tschüss'], a: 2, r: '"Danke" translates directly to thanks.' },
-      { q: 'Translate "Good morning":', c: ['Guten Morgen', 'Guten Abend', 'Hallo', 'Bitte'], a: 0, r: '"Guten Morgen" is morning greeting.' },
-      { q: 'What does "Tschüss" mean?', c: ['Welcome', 'Goodbye', 'Hello', 'Please'], a: 1, r: '"Tschüss" is casual goodbye.' }
-    ],
-    ja: [
-      { q: 'What does "さようなら (Sayounara)" mean?', c: ['Hello', 'Thank you', 'Please', 'Goodbye'], a: 3, r: 'It means goodbye.' },
-      { q: 'Identify the translation for "Hello":', c: ['ありがとう', 'こんにちは', 'すみません', 'はい'], a: 1, r: '"こんにちは (Konnichiwa)" means hello.' },
-      { q: 'What does "すみません (Sumimasen)" mean?', c: ['Goodbye', 'Excuse me', 'Thank you', 'Please'], a: 1, r: 'It is excuse me.' }
-    ]
-  };
+  useEffect(() => {
+    const fetchQuizData = async () => {
+      try {
+        const langMap = { es: 'Spanish', fr: 'French', de: 'German', ja: 'Japanese' };
+        const languageName = langMap[currentLangId] || 'French';
+        
+        // 1. Fetch Lesson ID
+        const lessonRes = await getLessons(languageName);
+        if (!lessonRes.data || !lessonRes.data.data || lessonRes.data.data.length === 0) {
+          setError(`No module found for ${languageName}.`);
+          setLoading(false);
+          return;
+        }
+        
+        const targetLessonId = lessonRes.data.data[0]._id;
+        setLessonId(targetLessonId);
 
-  const activeQuestions = languageQuizzes[currentLangId] || languageQuizzes['es'];
-  const currentQuestion = activeQuestions[currentQuestionIdx];
-
-  const handleAnswerSubmit = () => {
-    if (selected === currentQuestion.a) {
-      setScore(score + 1);
-      addXp(25); // +25 XP per correct choice
-    }
-    setSubmitted(true);
-  };
+        // 2. Fetch Quiz Questions for that lesson
+        const quizRes = await getQuiz(targetLessonId);
+        if (!quizRes.data || !quizRes.data.data || quizRes.data.data.length === 0) {
+          setError(`No quiz questions found for ${languageName}.`);
+        } else {
+          setQuestions(quizRes.data.data);
+        }
+      } catch (err) {
+        console.error("Error fetching quiz data:", err);
+        setError("Failed to load evaluation checkpoints.");
+      } finally {
+        setLoading(false);
+      }
+    };
+    
+    fetchQuizData();
+  }, [currentLangId]);
 
   const handleNextStep = () => {
-    setSelected(null);
-    setSubmitted(false);
-    if (currentQuestionIdx < activeQuestions.length - 1) {
+    if (selectedOption === null) return;
+    
+    const currentQ = questions[currentQuestionIdx];
+    
+    // Save the answer for current question
+    const newAnswers = [...answers, { 
+      questionId: currentQ._id, 
+      selectedOption: currentQ.options[selectedOption] 
+    }];
+    setAnswers(newAnswers);
+    
+    if (currentQuestionIdx < questions.length - 1) {
+      // Go to next question
+      setSelectedOption(null);
       setCurrentQuestionIdx(currentQuestionIdx + 1);
     } else {
-      setQuizFinished(true);
+      // Submit to backend
+      submitAllAnswers(newAnswers);
     }
   };
 
-  if (quizFinished) {
+  const submitAllAnswers = async (finalAnswers) => {
+    setIsSubmitting(true);
+    try {
+      const res = await submitQuiz(lessonId, finalAnswers);
+      if (res.data && res.data.success) {
+        setQuizResult(res.data.data);
+        // Reward some XP in context based on score
+        if (res.data.data.score > 0) {
+          addXp(res.data.data.score); // Award XP directly mapped to percentage score
+        }
+      }
+    } catch (err) {
+      console.error("Error submitting quiz:", err);
+      setError("Failed to submit answers to the server.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC]">
+        <Loader2 className="w-8 h-8 animate-spin text-indigo-500" />
+      </div>
+    );
+  }
+
+  if (error || questions.length === 0) {
+    return (
+      <div className="max-w-2xl mx-auto px-4 py-12 text-center">
+        <button onClick={() => navigate('/dashboard')} className="inline-flex items-center space-x-2 text-slate-500 hover:text-slate-800 mb-8 font-medium transition">
+          <ArrowLeft className="w-4 h-4" />
+          <span>Return to Dashboard</span>
+        </button>
+        <div className="bg-white rounded-3xl shadow-sm border border-slate-100 p-12">
+          <Target className="w-12 h-12 text-slate-300 mx-auto mb-4" />
+          <h2 className="text-xl font-bold text-slate-800 mb-2">Checkpoints Unavailable</h2>
+          <p className="text-slate-500">{error || "Checkpoints are not yet configured for this language."}</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (quizResult) {
+    const passed = quizResult.isCompleted;
     return (
       <div className="max-w-md mx-auto px-4 py-16 text-center">
         <div className="bg-white rounded-3xl shadow-md border border-slate-100 p-8">
-          <div className="w-16 h-16 bg-violet-50 text-violet-600 rounded-full flex items-center justify-center mx-auto mb-4 border border-violet-100">
+          <div className={`w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4 border ${passed ? 'bg-emerald-50 text-emerald-600 border-emerald-100' : 'bg-rose-50 text-rose-600 border-rose-100'}`}>
             <Sparkles className="w-8 h-8 animate-pulse" />
           </div>
-          <h2 className="text-2xl font-extrabold text-slate-800">Quiz Completed!</h2>
-          <p className="text-slate-500 text-sm mt-1 mb-6">Excellent effort inside the verification module.</p>
-          <div className="bg-slate-50 p-4 rounded-2xl mb-6 font-mono text-slate-700 text-sm">
-            Final Evaluation Score: <span className="font-bold text-violet-600">{score} / {activeQuestions.length} Correct</span>
+          <h2 className="text-2xl font-extrabold text-slate-800 mb-2">
+            {passed ? 'Evaluation Passed!' : 'Evaluation Failed'}
+          </h2>
+          <p className="text-slate-500 text-sm mt-1 mb-6">
+            {passed ? 'Excellent effort inside the verification module.' : 'Keep practicing and try again!'}
+          </p>
+          <div className="bg-slate-50 p-5 rounded-2xl mb-6 font-mono text-slate-700 text-sm border border-slate-200">
+            <div className="flex justify-between mb-2">
+              <span>Correct Answers:</span>
+              <span className="font-bold">{quizResult.correctAnswersCount} / {quizResult.totalQuestions}</span>
+            </div>
+            <div className="flex justify-between">
+              <span>Final Score:</span>
+              <span className={`font-bold ${passed ? 'text-emerald-600' : 'text-rose-600'}`}>{quizResult.score}%</span>
+            </div>
           </div>
-          <button onClick={() => navigate('/dashboard')} className="w-full py-3.5 bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-700 hover:to-indigo-700 font-semibold text-white rounded-xl transition shadow-sm">
+          <button onClick={() => navigate('/dashboard')} className="w-full py-3.5 bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 font-semibold text-white rounded-xl transition shadow-sm">
             Return to Dashboard Hub
           </button>
         </div>
       </div>
     );
   }
+
+  const currentQuestion = questions[currentQuestionIdx];
 
   return (
     <div className="max-w-2xl mx-auto px-4 py-12">
@@ -86,42 +162,46 @@ export default function Quiz() {
         <span>Return to Dashboard</span>
       </button>
 
-      <div className="bg-white rounded-3xl shadow-sm border border-slate-100 p-8">
-        <div className="flex justify-between text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">
-          <span>Question {currentQuestionIdx + 1} of {activeQuestions.length}</span>
-          <span>Session Score: {score}</span>
+      <div className="bg-white rounded-3xl shadow-sm border border-slate-100 p-8 lg:p-10">
+        <div className="flex justify-between items-center text-xs font-bold text-slate-400 uppercase tracking-wider mb-6">
+          <span>Question {currentQuestionIdx + 1} of {questions.length}</span>
+          <span className="bg-indigo-50 text-indigo-600 px-3 py-1 rounded-full">{currentQuestion.points} Points</span>
         </div>
-        <h2 className="text-xl font-bold text-slate-800 mb-6">{currentQuestion.q}</h2>
+        
+        <h2 className="text-2xl font-bold text-slate-800 mb-8 leading-snug">{currentQuestion.question}</h2>
 
-        <div className="space-y-3 mb-6">
-          {currentQuestion.c.map((choice, idx) => {
-            let buttonStyle = 'border-slate-200 hover:border-slate-300 bg-white';
-            if (selected === idx) buttonStyle = 'border-indigo-600 ring-2 ring-indigo-100 bg-indigo-50/20';
-            if (submitted && idx === currentQuestion.a) buttonStyle = 'border-emerald-500 bg-emerald-50/50 text-emerald-900 font-semibold';
-            if (submitted && selected === idx && selected !== currentQuestion.a) buttonStyle = 'border-rose-500 bg-rose-50/50 text-rose-900';
-
+        <div className="space-y-4 mb-10">
+          {currentQuestion.options.map((choice, idx) => {
+            const isSelected = selectedOption === idx;
             return (
-              <button key={idx} disabled={submitted} onClick={() => setSelected(idx)} className={`w-full text-left px-5 py-4 rounded-xl border font-medium text-slate-700 transition flex justify-between items-center ${buttonStyle}`}>
-                <span>{choice}</span>
-                {submitted && idx === currentQuestion.a && <CheckCircle2 className="w-5 h-5 text-emerald-500" />}
-                {submitted && selected === idx && selected !== currentQuestion.a && <AlertCircle className="w-5 h-5 text-rose-500" />}
+              <button 
+                key={idx} 
+                disabled={isSubmitting} 
+                onClick={() => setSelectedOption(idx)} 
+                className={`w-full text-left px-6 py-5 rounded-xl border-2 font-medium transition-all ${
+                  isSelected 
+                    ? 'border-indigo-600 bg-indigo-50/50 text-indigo-900 shadow-sm' 
+                    : 'border-slate-100 hover:border-slate-300 text-slate-700 bg-white hover:bg-slate-50'
+                }`}
+              >
+                {choice}
               </button>
             );
           })}
         </div>
 
-        {!submitted ? (
-          <button onClick={handleAnswerSubmit} disabled={selected === null} className={`w-full py-4 rounded-xl font-semibold text-white transition ${selected !== null ? 'bg-slate-900 hover:bg-slate-800' : 'bg-slate-200 cursor-not-allowed'}`}>
-            Verify Choice
-          </button>
-        ) : (
-          <div className="mt-4">
-            <p className="text-xs text-slate-500 italic mb-4">Context: {currentQuestion.r}</p>
-            <button onClick={handleNextStep} className="w-full py-4 bg-indigo-600 hover:bg-indigo-700 font-semibold text-white rounded-xl transition">
-              {currentQuestionIdx < activeQuestions.length - 1 ? 'Next Question' : 'View Results'}
-            </button>
-          </div>
-        )}
+        <button 
+          onClick={handleNextStep} 
+          disabled={selectedOption === null || isSubmitting} 
+          className={`w-full py-4 rounded-xl font-bold text-white transition flex items-center justify-center space-x-2 ${
+            selectedOption !== null 
+              ? 'bg-slate-900 hover:bg-slate-800 shadow-md' 
+              : 'bg-slate-200 cursor-not-allowed'
+          }`}
+        >
+          {isSubmitting ? <Loader2 className="w-5 h-5 animate-spin" /> : null}
+          <span>{currentQuestionIdx < questions.length - 1 ? 'Save & Next Question' : 'Submit Evaluation'}</span>
+        </button>
       </div>
     </div>
   );

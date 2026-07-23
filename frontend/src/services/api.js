@@ -23,4 +23,19 @@ export const registerUser = (username, email, password) =>
 export const loginUser = (email, password) =>
   api.post('/auth/login', { email, password });
 
+export const getLessons = (language) =>
+  api.get(`/lessons${language ? `?language=${language}` : ''}`);
+
+export const getProgress = () =>
+  api.get('/progress');
+
+export const updateProgress = (lessonId, score, isCompleted) =>
+  api.post('/progress', { lessonId, score, isCompleted });
+
+export const getQuiz = (lessonId) =>
+  api.get(`/quiz/${lessonId}`);
+
+export const submitQuiz = (lessonId, answers) =>
+  api.post('/quiz/submit', { lessonId, answers });
+
 export default api;
